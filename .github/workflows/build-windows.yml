@@ -1,0 +1,87 @@
+name: build-windows
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: build-windows
+    runs-on: windows-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          repository: marven-rad/ZPlay-Private
+          token: ${{ secrets.SOURCE_TOKEN }}
+          ref: main
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.4'
+          channel: 'stable'
+          cache: true
+
+      - name: Empty .env
+        shell: bash
+        run: touch .env
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Fetch TorrServer binary
+        shell: bash
+        run: |
+          mkdir -p torrserver_bin
+          curl -fSL "https://github.com/YouROK/TorrServer/releases/download/MatriX.146.1/TorrServer-windows-amd64.exe" \
+            -o torrserver_bin/torrserver-windows-amd64.exe
+          ls -la torrserver_bin
+
+      - name: Build Windows App (release)
+        env:
+          TORRSERVER_FLUTTER_LOCAL_BINARIES: ${{ github.workspace }}/torrserver_bin
+        run: flutter build windows --release --dart-define-from-file=.env --split-debug-info=build/symbols
+
+      - name: Package portable ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $release = "build\windows\x64\runner\Release"
+          if (-not (Test-Path "$release\zplay.exe")) { throw "zplay.exe not found in $release" }
+          $stage = "Ceriva-Windows-x64-Portable"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "$release\*" $stage -Recurse -Force
+          Rename-Item "$stage\zplay.exe" "Ceriva.exe"
+          Get-ChildItem $stage | Select-Object Name, Length
+
+      - name: Upload portable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-portable
+          path: Ceriva-Windows-x64-Portable/
+          if-no-files-found: error
+
+      - name: Publish to latest release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Compress-Archive -Path "Ceriva-Windows-x64-Portable\*" -DestinationPath "windows-portable.zip" -Force
+          $date = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm') + ' UTC'
+          $notes = "Build date: $date"
+          gh release view latest --json tagName | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            gh release edit latest --title "Latest build" --notes $notes
+            if ($LASTEXITCODE -ne 0) { throw "gh release edit failed" }
+            gh api -X PATCH "repos/$env:GITHUB_REPOSITORY/git/refs/tags/latest" -f sha=$env:GITHUB_SHA -F force=true | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "moving latest tag failed" }
+          } else {
+            gh release create latest --title "Latest build" --notes $notes --target $env:GITHUB_SHA
+            if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
+          }
+          gh release upload latest windows-portable.zip --clobber
+          if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }
