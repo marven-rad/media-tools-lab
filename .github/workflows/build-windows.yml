@@ -74,15 +74,15 @@ jobs:
           Compress-Archive -Path "windows-portable\*" -DestinationPath "windows-portable.zip" -Force
           $date = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm') + ' UTC'
           $notes = "Build date: $date"
-          gh release view latest --json tagName | Out-Null
+          gh release view latest --repo $env:GITHUB_REPOSITORY --json tagName | Out-Null
           if ($LASTEXITCODE -eq 0) {
-            gh release edit latest --title "Latest build" --notes $notes
+            gh release edit latest --repo $env:GITHUB_REPOSITORY --title "Latest build" --notes $notes
             if ($LASTEXITCODE -ne 0) { throw "gh release edit failed" }
             gh api -X PATCH "repos/$env:GITHUB_REPOSITORY/git/refs/tags/latest" -f sha=$env:GITHUB_SHA -F force=true | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "moving latest tag failed" }
           } else {
-            gh release create latest --title "Latest build" --notes $notes --target $env:GITHUB_SHA
+            gh release create latest --repo $env:GITHUB_REPOSITORY --title "Latest build" --notes $notes --target $env:GITHUB_SHA
             if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
           }
-          gh release upload latest windows-portable.zip --clobber
+          gh release upload latest --repo $env:GITHUB_REPOSITORY windows-portable.zip --clobber
           if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }
