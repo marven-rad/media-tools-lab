@@ -67,10 +67,10 @@ jobs:
           cp build/app/outputs/flutter-apk/app-release.apk android-arm64.apk
           date="$(date -u '+%Y-%m-%d %H:%M UTC')"
           notes="Build date: $date"
-          if gh release view latest >/dev/null 2>&1; then
-            gh release edit latest --title "Latest build" --notes "$notes"
+          if gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit latest --repo "$GITHUB_REPOSITORY" --title "Latest build" --notes "$notes"
             gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true >/dev/null
           else
-            gh release create latest --title "Latest build" --notes "$notes" --target "$GITHUB_SHA"
+            gh release create latest --repo "$GITHUB_REPOSITORY" --title "Latest build" --notes "$notes" --target "$GITHUB_SHA"
           fi
-          gh release upload latest android-arm64.apk --clobber
+          gh release upload latest --repo "$GITHUB_REPOSITORY" android-arm64.apk --clobber
