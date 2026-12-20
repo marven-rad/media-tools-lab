@@ -14,7 +14,7 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
         with:
-          repository: marven-rad/Ceriva
+          repository: ${{ secrets.SOURCE_REPO }}
           token: ${{ secrets.SOURCE_TOKEN }}
           ref: main
 
@@ -50,18 +50,19 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $release = "build\windows\x64\runner\Release"
-          if (-not (Test-Path "$release\zplay.exe")) { throw "zplay.exe not found in $release" }
-          $stage = "Ceriva-Windows-x64-Portable"
+          $exe = Get-ChildItem "$release\*.exe" | Select-Object -First 1
+          if (-not $exe) { throw "no exe found in $release" }
+          $stage = "windows-portable"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item "$release\*" $stage -Recurse -Force
-          Rename-Item "$stage\zplay.exe" "Ceriva.exe"
+          Rename-Item "$stage\$($exe.Name)" "app.exe"
           Get-ChildItem $stage | Select-Object Name, Length
 
       - name: Upload portable artifact
         uses: actions/upload-artifact@v4
         with:
           name: windows-portable
-          path: Ceriva-Windows-x64-Portable/
+          path: windows-portable/
           if-no-files-found: error
 
       - name: Publish to latest release
@@ -70,7 +71,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $ErrorActionPreference = 'Stop'
-          Compress-Archive -Path "Ceriva-Windows-x64-Portable\*" -DestinationPath "windows-portable.zip" -Force
+          Compress-Archive -Path "windows-portable\*" -DestinationPath "windows-portable.zip" -Force
           $date = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm') + ' UTC'
           $notes = "Build date: $date"
           gh release view latest --json tagName | Out-Null
