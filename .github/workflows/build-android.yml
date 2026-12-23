@@ -50,7 +50,7 @@ jobs:
         run: flutter pub get
 
       - name: Cleanup
-        run: rm -rf source android/app/src/main/kotlin/com android/app/src/main/java/com android/app/src/main/java/com/ceriva lib/ui lib/ui/download lib/features || true
+        run: rm -rf source android/app/src/main/kotlin/com android/app/src/main/java/com android/app/src/main/java/com/ceriva lib/ui lib/ui/download || true
 
       - name: Build Android APK (release, arm64)
         run: flutter build apk --release --target-platform android-arm64 --dart-define-from-file=.env --split-debug-info=build/symbols
