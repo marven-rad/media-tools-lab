@@ -1,0 +1,157 @@
+# Ceriva — Linux x64 portable build (tar.gz), published beside Windows.
+#
+# Place at .github/workflows/build-linux.yml in marven-rad/media-tools-lab,
+# with the Ceriva source at that repository's root (same layout the Windows
+# portable workflow already builds from). Manual dispatch only, NO secrets:
+# the app is built with an empty .env, exactly like the Windows build.
+#
+# Publishing: the tarball is uploaded to the existing `latest` release with
+# `gh release upload --clobber`, which replaces only an asset of the same
+# name (linux-x64.tar.gz) and never touches windows-portable.zip or any
+# other asset. The release is created only if it does not exist yet.
+# The asset name is load-bearing: CerivaUpdateService.linuxAssetName.
+name: Ceriva Linux x64
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Serialize against other jobs publishing to `latest` so two uploads
+# cannot race the same release.
+concurrency:
+  group: ceriva-release-latest
+  cancel-in-progress: false
+
+jobs:
+  linux-x64:
+    name: Linux x64 Portable tar.gz
+    # Pinned, not ubuntu-latest: the bundle links the runner's glibc/GTK,
+    # so the oldest supported Ubuntu decides who can run it.
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.4'
+          channel: 'stable'
+          cache: true
+
+      # Build-time system dependencies:
+      #   libgtk-3-dev    Flutter Linux embedder + window_manager/desktop_drop
+      #   libsecret-1-dev flutter_secure_storage_linux (REQUIRED in its CMake)
+      #   libepoxy-dev    media_kit_video links PkgConfig::epoxy on Linux
+      #   liblzma-dev     Flutter tool requirement
+      #   libva-dev,      the bundled libmpv.so.2 NEEDs libva-wayland.so.2
+      #   libegl-dev      and libEGL.so.1; without them the link fails with
+      #                   "libva-wayland.so.2, needed by libmpv, not found"
+      #                   (verified in a local isolated build, 2026-12-24)
+      #   unzip, make     media_kit_libs_linux/media_kit_video CMake unpack
+      #                   and build mimalloc + the bundled libmpv at
+      #                   configure time (libmpv itself is bundled, so no
+      #                   libmpv-dev and no system mpv is needed)
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y \
+            clang cmake ninja-build pkg-config make unzip \
+            libgtk-3-dev liblzma-dev libsecret-1-dev libepoxy-dev \
+            libva-dev libegl-dev
+
+      - name: Empty .env (no secrets in Ceriva builds)
+        shell: bash
+        run: touch .env
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      # The torrserver plugin ships no binary; fetch the pinned TorrServer
+      # build it wraps, named exactly as the plugin looks for it on Linux.
+      # Same pin as the Windows workflow; bump deliberately, never float.
+      - name: Fetch TorrServer binary
+        shell: bash
+        run: |
+          mkdir -p torrserver_bin
+          curl -fSL "https://github.com/YouROK/TorrServer/releases/download/MatriX.146.1/TorrServer-linux-amd64" \
+            -o torrserver_bin/torrserver-linux-amd64
+          chmod +x torrserver_bin/torrserver-linux-amd64
+          ls -la torrserver_bin
+
+      - name: Build Linux App (release)
+        env:
+          TORRSERVER_FLUTTER_LOCAL_BINARIES: ${{ github.workspace }}/torrserver_bin
+        run: flutter build linux --release --dart-define-from-file=.env --split-debug-info=build/symbols
+
+      - name: Package portable tar.gz
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle="build/linux/x64/release/bundle"
+          # BINARY_NAME in linux/CMakeLists.txt is Ceriva; fail loudly if
+          # that ever drifts instead of shipping a misnamed tarball.
+          test -x "$bundle/Ceriva"
+          test -d "$bundle/lib"
+          test -d "$bundle/data"
+          stage="Ceriva-Linux-x64"
+          rm -rf "$stage"
+          mkdir -p "$stage"
+          cp -a "$bundle"/. "$stage"/
+          cp assets/icon.png "$stage/Ceriva.png"
+          cat > "$stage/Ceriva.desktop" <<'EOF'
+          [Desktop Entry]
+          Name=Ceriva
+          Comment=Ceriva media app
+          Exec=/opt/ceriva/Ceriva
+          Icon=/opt/ceriva/Ceriva.png
+          Type=Application
+          Categories=AudioVideo;Audio;Video;Player;
+          StartupWMClass=app.ceriva.Ceriva
+          EOF
+          cat > "$stage/README-LINUX.txt" <<'EOF'
+          Ceriva for Linux x64 (portable)
+          ================================
+          Run it in place:   ./Ceriva
+          Or install it:     sudo mkdir -p /opt/ceriva
+                             sudo cp -a . /opt/ceriva/
+                             sudo cp Ceriva.desktop /usr/share/applications/
+          (adjust Exec=/Icon= in Ceriva.desktop if you install elsewhere)
+
+          Runtime libraries (Ubuntu/Debian package names):
+            libgtk-3-0 libsecret-1-0 libepoxy0 libva2 libva-wayland2 libegl1
+          Recommended: zenity (file picker), xdg-utils (open links/folders).
+          Keep Ceriva, lib/ and data/ together; the binary loads its
+          libraries from ./lib relative to itself.
+          EOF
+          tar -czf linux-x64.tar.gz "$stage"
+          ls -la linux-x64.tar.gz
+          tar -tzf linux-x64.tar.gz | head -20
+
+      - name: Upload portable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ceriva-Linux-x64
+          path: linux-x64.tar.gz
+          if-no-files-found: error
+
+      # Beside Windows, never instead of it: --clobber replaces only the
+      # asset named linux-x64.tar.gz. windows-portable.zip and every other
+      # asset on `latest` are left exactly as they are.
+      - name: Publish to Release latest (beside Windows)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest linux-x64.tar.gz --clobber
+          else
+            gh release create latest linux-x64.tar.gz \
+              --title latest \
+              --notes "Ceriva portable builds."
+          fi
+          gh release view latest --json assets \
+            --jq '.assets[] | "\(.name)  \(.size) bytes"'
