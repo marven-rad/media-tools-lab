@@ -132,7 +132,8 @@ jobs:
           EOF
           tar -czf linux-x64.tar.gz "$stage"
           ls -la linux-x64.tar.gz
-          tar -tzf linux-x64.tar.gz | sed -n '1,20p'
+          tar -tzf linux-x64.tar.gz > /tmp/tar-list.txt
+          head -20 /tmp/tar-list.txt
 
       - name: Upload portable artifact
         uses: actions/upload-artifact@v4
