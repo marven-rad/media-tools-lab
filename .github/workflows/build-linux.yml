@@ -34,9 +34,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-        repository: ${{ secrets.SOURCE_REPO }}
-        token: ${{ secrets.SOURCE_TOKEN }}
-        ref: main
+          repository: ${{ secrets.SOURCE_REPO }}
+          token: ${{ secrets.SOURCE_TOKEN }}
+          ref: main
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
